@@ -54,9 +54,9 @@ curl -fsSL https://get.leagueofcivilizations.com/install.sh | sh
 lociv version
 ```
 
-Get an access key from League of Civilizations. Training checks access
-online. From the repository root, use a hidden prompt in Bash or Zsh.
-Don't put the value in your command history or in a file in this repo.
+Get an access key: [leagueofcivilizations.com/play](https://leagueofcivilizations.com/play)
+shows how (the game is in closed alpha). Training checks access online.
+From the repository root, use a hidden prompt in Bash or Zsh. Don't put the value in your command history or in a file in this repo.
 
 ```sh
 read -rs LOCIV_ACCESS_KEY
