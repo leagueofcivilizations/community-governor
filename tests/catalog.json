@@ -1,0 +1,64 @@
+{
+  "action_costs": {"forage": {"stamina": 30}, "reap": {"stamina": 75}, "plant": {"stamina": 75}, "carry_cut": {"stamina": 4}, "tend": {"stamina": 75}},
+  "carry": {"free_share": 0.5, "full_pace": 2, "limit": 25},
+  "body_clock": {"ticks_per_second": 25, "walk_ticks": 2.5},
+  "calendar": {"meal_ticks": 125, "season_ticks": 1500, "seasons": ["spring", "summer", "autumn", "winter"], "year_ticks": 6000},
+  "metabolism": {"food_max": 10000, "meal_food": 800, "rations": {"famine": 0.5, "full": 1, "reduced": 0.75}, "store_reach": 1},
+  "population": {"raise": {"nutrition": 8000, "stone_range": 3}},
+  "rates": {"activity_food_mult": 0.25, "build_act": 75, "craft_act": 75, "food_drain_fp": 1638, "stamina_idle_fp": 51, "stamina_rest_fp": 160},
+  "spoilage": {"rot_below": 0.05},
+  "stat_maxes": {"stamina": 1000},
+  "stomach": {"regen": [{"below": 7500, "factor": 0.75}, {"below": 5000, "factor": 0.5}, {"below": 100, "factor": 0.25}]},
+  "weather": {"period_minutes": 0.07671232876712329},
+  "stocks": {"fish": {"k_per_tile": {"lake": 1.2, "ocean_deep": 1.8, "ocean_shallow": 3.5, "river": 2}, "shore_range": 3}},
+  "farming": {"untended_growth": 0.5, "crops": {"grain": {"annual": true, "capacity": 4, "grow_in": ["spring", "summer"], "grow_seasons": 1, "harvest_meals": [20, 28], "max_seed": 40, "reap_per_act": 36, "sow_in": ["spring"], "terrain": ["grass", "wetland"]}}, "tend_minutes": 0.5},
+  "terrain": [
+    {"id": 0, "move_cost": 255, "name": "ocean_deep", "passable": false},
+    {"id": 1, "move_cost": 10, "name": "ocean_shallow", "passable": true},
+    {"id": 2, "move_cost": 255, "name": "lake", "passable": false},
+    {"id": 3, "move_cost": 20, "name": "river", "passable": true},
+    {"id": 4, "move_cost": 4, "name": "grass", "passable": true},
+    {"id": 5, "move_cost": 6, "name": "forest", "passable": true},
+    {"id": 6, "move_cost": 12, "name": "jungle", "passable": true},
+    {"id": 7, "move_cost": 14, "name": "rock", "passable": true},
+    {"id": 8, "move_cost": 8, "name": "desert", "passable": true},
+    {"id": 9, "move_cost": 8, "name": "wetland", "passable": true}
+  ],
+  "items": [
+    {"id": 41, "key": "grain", "weight": 0.5, "max_stack": 400, "nutrition": 0, "tags": ["grain", "material"], "half_life_minutes": 797.5},
+    {"id": 62, "key": "plank", "weight": 0.8, "max_stack": 64, "nutrition": 0, "tags": ["plank", "crafting_material"]},
+    {"id": 80, "key": "stone_knife", "weight": 1, "max_stack": 1, "nutrition": 0, "tags": ["tool", "weapon", "stone_knife"]},
+    {"id": 42, "key": "grinding_stone", "weight": 3, "max_stack": 32, "nutrition": 0, "tags": ["tool", "grinding_stone"]},
+    {"id": 93, "key": "flour", "weight": 0.5, "max_stack": 400, "nutrition": 0, "tags": ["flour", "crafting_material"], "half_life_minutes": 341.8},
+    {"id": 106, "key": "hazelnuts", "weight": 0.3, "max_stack": 64, "nutrition": 2940, "tags": ["food", "nuts"], "half_life_minutes": 15.43},
+    {"id": 91, "key": "founding_stone", "weight": 5, "max_stack": 1, "nutrition": 0, "tags": ["founding_stone", "bound"]},
+    {"id": 90, "key": "wood", "weight": 1, "max_stack": 32, "nutrition": 0, "tags": ["material"]},
+    {"id": 27, "key": "cordage", "weight": 0.3, "max_stack": 64, "nutrition": 0, "tags": ["cordage", "crafting_material"]},
+    {"id": 77, "key": "stone", "weight": 2, "max_stack": 32, "nutrition": 0, "tags": ["material"]},
+    {"id": 35, "key": "fiber", "weight": 0.5, "max_stack": 32, "nutrition": 0, "tags": ["material"]},
+    {"id": 113, "key": "flatbread", "weight": 0.3, "max_stack": 400, "nutrition": 800, "tags": ["food", "cooked"], "half_life_minutes": 2}
+  ],
+  "resources": [
+    {"half_ticks": 4488, "item": "hazelnuts", "out_of_season": "keep", "regen": 51, "ripe_meals": [24, 32], "ripe_rate": 6, "ripe_ticks": [[3000, 4000]], "stock": 5, "terrain": ["forest"]},
+    {"half_ticks": 3520, "item": "wood", "regen": 40, "stock": 2, "terrain": ["forest"]},
+    {"half_ticks": 3080, "item": "wood", "regen": 35, "stock": 3, "terrain": ["jungle"]},
+    {"half_ticks": 2200, "item": "fiber", "regen": 25, "stock": 4, "terrain": ["grass"]},
+    {"half_ticks": 7040, "item": "grain", "regen": 80, "stock": 2, "terrain": ["grass"]},
+    {"half_ticks": 5280, "item": "stone", "regen": 60, "stock": 3, "terrain": ["rock"]},
+    {"half_ticks": 7040, "item": "stone", "regen": 80, "stock": 2, "terrain": ["forest", "grass", "wetland"]},
+    {"half_ticks": 1760, "item": "fiber", "regen": 20, "stock": 4, "terrain": ["wetland"]},
+    {"half_ticks": 7040, "item": "stone", "regen": 80, "stock": 2, "terrain": ["desert"]}
+  ],
+  "recipes": [
+    {"name": "cordage", "materials": [{"count": 2, "tag": "fiber"}], "min_skill": 0, "output": "cordage", "output_qty": 1, "stam_cost": 0, "tools": null},
+    {"name": "stone_knife", "materials": [{"count": 1, "tag": "stone"}], "min_skill": 0, "output": "stone_knife", "output_qty": 1, "stam_cost": 0, "tools": null},
+    {"name": "plank", "materials": [{"count": 1, "tag": "wood"}], "min_skill": 0, "output": "plank", "output_qty": 1, "stam_cost": 0, "tools": ["stone_knife"]},
+    {"name": "grinding_stone", "materials": [{"count": 2, "tag": "stone"}], "min_skill": 0, "output": "grinding_stone", "output_qty": 1, "stam_cost": 0, "tools": null},
+    {"name": "flour", "materials": [{"count": 13, "tag": "grain"}], "min_skill": 0, "output": "flour", "output_qty": 13, "stam_cost": 0, "tools": ["grinding_stone"]},
+    {"name": "flatbread", "materials": [{"count": 26, "tag": "flour"}], "min_skill": 0, "output": "flatbread", "output_qty": 26, "stam_cost": 0, "tools": ["campfire"]}
+  ],
+  "builds": [
+    {"name": "campfire", "materials": [{"count": 2, "tag": "wood"}, {"count": 2, "tag": "stone"}], "min_skill": 0, "progress": 20, "tags": ["campfire", "fire"]},
+    {"name": "chest", "materials": [{"count": 4, "tag": "plank"}, {"count": 2, "tag": "cordage"}], "min_skill": 0, "progress": 60, "tags": ["storage", "chest"]}
+  ]
+}
