@@ -410,6 +410,8 @@ class Town:
                     if not any(world.nearby(person.pos, (item,), SIGHT)):
                         return self.scout(person, item)
                 world.home, stone = world.site(person.pos)
+                if not world.home:
+                    return self.scout(person, content.crop.item)
             else:
                 stone = world.stone
             field_share = self.meal_share(content.worth(content.staple, content.year))

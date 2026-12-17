@@ -13,16 +13,18 @@ a missed batch. It doesn't make a pantry with no cooks safe.
   and no hands. There is no 200-year score for that seed on this commit.
 - **Observed** · On `64f1e0f`, [seed 3 continued](FINDINGS.md#playing-past-the-alarm)
   but town 1 was empty by year 173.25. Its unprocessed stores kept
-  triggering alarms through year 200. Distinguish abandoned stock from
-  a live kitchen missing a shift when reading the log.
+  triggering alarms through year 200. Empty towns no longer emit stalled
+  alarms.
 - **Observed** · Slow decisions are still untraced. On `6c45d6f`, seed 3,
   the season ending at 135.25 had 657 people and an 88.65 ms interval.
   Seed 2 at 170.50 had 670 people and a 104.93 ms interval. Seed 3 also
   hit 119.20 ms at only 342 people (168.25). The logs time the controller,
   not the individual call. Profile these windows before blaming town size.
 - **Observed** · Seed 4, `115f02c`, `python3 -m governor --train --years 10 --seed 4`:
-  the faction ended at 5.62 without a reported cause. Don't count it as
-  starvation. The [seed 5 result](FINDINGS.md#a-shift-needs-someone-who-can-get-back)
+  the lone founder was away from home at tick 31826 with stomach 230 and
+  48,987 food stored, took another wild-foraging trip instead of returning
+  home, and died at 33750 (5.62) with stomach 0 (logged as `unknown`
+  because `clock_changed` arrived before `died`). The [seed 5 result](FINDINGS.md#a-shift-needs-someone-who-can-get-back)
   covers a late first batch in ordinary training. The reported 1024 × 1024
   procedural setup still needs a direct test.
 

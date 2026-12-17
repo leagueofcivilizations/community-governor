@@ -41,6 +41,11 @@ class Governor:
         town.obs.deaths[cause] += 1
         town.obs.losses[cause] += 1
         self.people.remove(person)
+        if town.expedition and person in town.expedition.party:
+            town.expedition.party.pop(person, None)
+            town.expedition.ready.discard(person)
+            town.expedition.arrived.discard(person)
+            town.expedition.abandon('member died')
         town.next_plan = self.tick + 1 if town.members else inf
 
     def newborn(self, ident):
@@ -249,6 +254,7 @@ class Governor:
             self.world.terrain(data)
             for town in self.towns[1:]:
                 town.world.plots.clear()
+                town.world.plots_ready = False
         elif kind == 'puppet_registered':
             self.birthplaces[frame['puppet_id']] = point(data)
             self.newborn(frame['puppet_id'])
@@ -257,7 +263,7 @@ class Governor:
         elif kind == 'tick':
             self.tick = max(self.tick, data.get('sim_tick', 0))
         elif kind == 'clock_changed' and '(founder)' in data.get('waiting_for', []):
-            if self.started and len(self.people.live) == 1:
+            if self.started and self.step > 0 and len(self.people.live) == 1:
                 self.death(next(iter(self.people.live.values())), 'unknown')
         elif kind == 'faction_events':
             self.events(data)

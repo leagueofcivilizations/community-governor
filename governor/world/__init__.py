@@ -96,6 +96,7 @@ class World:
         self.visited = set()
         self.surveyed = set()
         self.blocked = set()
+        self.rejected_stones = set()
         self.nodes = {}
         self.cells = defaultdict(dict)
         self.soil = defaultdict(set)
@@ -124,6 +125,7 @@ class World:
     def reset_district(self):
         self.fields = {}
         self.plots = []
+        self.plots_ready = False
         self.stone = None
         self.home = None
         self.store = Stock(self.content)
@@ -136,6 +138,7 @@ class World:
 
     def terrain(self, chunk):
         self.plots.clear()
+        self.plots_ready = False
         for offset, row in enumerate(chunk['tiles']):
             top = chunk['y'] + offset
             self.tiles.update(((chunk['x'] + index, top), tile) for index, tile in enumerate(row))
@@ -258,12 +261,15 @@ class World:
             plots = sum(self.arable(spot) for spot in square(tile, self.content.reach))
             return suitable + nearby + (water + plots) * FORAGE_REACH - distance(pos, tile) / SIGHT
 
-        sites = (tile for tile in square(pos, SIGHT) if self.tiles.get(tile) in self.content.land
-                 and tile not in self.blocked)
+        sites = [tile for tile in square(pos, SIGHT) if self.tiles.get(tile) in self.content.land
+                 and tile not in self.blocked and tile not in self.rejected_stones]
+        if not sites:
+            return None, None
         home = max(sites, key=score)
         stone = min((tile for tile in square(home, self.content.reach)
-                     if tile != home and self.tiles.get(tile) in self.content.land), key=self.arable)
-        return home, stone
+                     if tile != home and tile not in self.blocked and tile not in self.rejected_stones
+                     and self.tiles.get(tile) in self.content.land), key=self.arable, default=None)
+        return (home, stone) if stone else (None, None)
 
     def arable(self, tile):
         return tile not in self.occupied and self.tiles.get(tile) in self.content.crop.terrain
@@ -327,8 +333,9 @@ class World:
 
     def farmland(self):
         """Reach is a charged round trip plus cutting a full starter plot."""
-        if not self.plots:
+        if not self.plots and not self.plots_ready:
             self.plots = sorted(self.field_sites(),
                                 key=lambda tile: (distance(self.home, tile), self.content.steps[self.tiles[tile]]))
+            self.plots_ready = True
         return next((tile for tile in self.plots if tile not in self.fields and tile not in self.blocked
                      and tile not in self.occupied), None)

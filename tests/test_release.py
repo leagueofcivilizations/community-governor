@@ -1,9 +1,12 @@
 from contextlib import redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
+from governor import jobs
 from governor.main import Governor, Observer, Town
+from governor.net import WebSocket
 from governor.town.founding import Expedition
 from governor.town.trips import Trip
 from tests.test_town import catalog
@@ -100,3 +103,83 @@ class ReleaseTests(unittest.TestCase):
                          ['4', '0', '0', '5', '4', 'unknown:5', '1', '0.1', '1', '2', '1'])
         with self.assertRaises(ValueError):
             summarize(lines[:-1], [20, 40])
+
+    def test_websocket_upgrade_preserves_query_string(self):
+        sent = bytearray()
+
+        class FakeSocket:
+            def sendall(self, data):
+                sent.extend(data)
+
+        ws = WebSocket(FakeSocket(), BytesIO(b'HTTP/1.1 400 Bad Request\r\n\r\n'))
+        with self.assertRaises(ConnectionError):
+            ws.upgrade(urlsplit('ws://127.0.0.1:18080/ws?player_key=demo'))
+        self.assertTrue(sent.startswith(b'GET /ws?player_key=demo HTTP/1.1\r\n'))
+
+    def test_tick_zero_clock_changed_keeps_founder_and_final_report_handles_zero(self):
+        self.gov.started = True
+        self.gov.step = 0
+        self.gov.frame({'type': 'clock_changed', 'data': {'waiting_for': ['(founder)']}})
+        self.assertEqual(len(self.gov.people.live), 1)
+        self.town.obs.report(self.town, 0, final=True)
+        self.assertIn('timing_final t=0 ', self.output.getvalue())
+
+    def test_settle_too_close_rejects_stone_and_moves_away(self):
+        land = next(iter(self.content.crop.terrain))
+        for x in range(40):
+            for y in range(40):
+                self.world.tiles[x, y] = land
+        self.world.home = (10, 10)
+        stone = (11, 10)
+        self.person.pos = stone
+        self.world.survey(stone)
+        job = jobs.settle(self.world, self.person, stone, 'full')
+        self.assertEqual(next(job)[0], 'plant')
+        next_step = job.send({'ok': False, 'reason': 'too_close'})
+        self.assertIsNone(self.world.home)
+        self.assertIn(stone, self.world.rejected_stones)
+        self.assertEqual(next_step[0], 'goto')
+
+    def test_expedition_abandons_on_member_death_and_cache_shortfall(self):
+        other = self.gov.people.register(2, self.world.home, 1, founder=True)
+        voyage = self.expedition()
+        voyage.party[other] = None
+        voyage.loads[other] = 0
+        self.gov.death(other, 'starvation')
+        self.assertIsNone(self.town.expedition)
+        self.assertNotIn(voyage.site, self.world.centers)
+
+        voyage2 = self.expedition()
+        voyage2.units = 5
+        voyage2.departing = True
+        job = voyage2.travel(self.person, None)
+        self.assertEqual(next(job)[0], 'retrieve')
+        with self.assertRaises(StopIteration):
+            job.send({'ok': False, 'reason': 'no_item'})
+        self.assertIsNone(self.town.expedition)
+
+    def test_empty_town_does_not_emit_stalled_alarm(self):
+        self.town.plan(1)
+        crop = self.content.crop.item
+        self.world.store.put(crop, 200, 1)
+        self.town.budget = 100
+        self.gov.people.remove(self.person)
+        self.town.obs.report(self.town, self.content.season)
+        self.assertNotIn('ALARM ', self.output.getvalue())
+
+    def test_empty_farmland_is_cached_until_new_terrain(self):
+        calls = 0
+        real = self.world.field_sites
+
+        def counted():
+            nonlocal calls
+            calls += 1
+            return real()
+
+        with patch.object(self.world, 'field_sites', side_effect=counted):
+            self.assertIsNone(self.world.farmland())
+            self.assertIsNone(self.world.farmland())
+            self.assertEqual(calls, 1)
+            self.world.terrain({'x': 0, 'y': 0, 'tiles': [[next(iter(self.content.crop.terrain))]]})
+            self.world.farmland()
+            self.assertEqual(calls, 2)

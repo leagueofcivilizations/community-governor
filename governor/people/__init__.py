@@ -64,6 +64,7 @@ class People:
         self.live = {}
         self.heap = []
         self.touched = set()
+        self.dirty = set()
 
     def register(self, ident, pos, tick, founder=False, town=None):
         born = -FOUNDER_AGE * self.content.year if founder else tick
@@ -88,6 +89,7 @@ class People:
 
     def touch(self, person, tick):
         self.touched.add(person.slot)
+        self.dirty.add(person.slot)
         person.advance(tick)
 
     def remove(self, person):
@@ -127,8 +129,9 @@ class People:
             else:
                 verb, arg = task
                 actions.append(dict(puppet_id=person.ident, action=verb, arg=arg))
-        for slot in self.touched:
+        for slot in list(self.dirty):
             person = self.slots[slot]
             if person:
                 person.town.roster.update(person)
+        self.dirty.clear()
         return actions

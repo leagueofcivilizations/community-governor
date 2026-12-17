@@ -69,7 +69,8 @@ class WebSocket:
 
     def upgrade(self, address):
         nonce = base64.b64encode(os.urandom(16)).decode()
-        self.sock.sendall((f'GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\n'
+        target = (address.path or '/') + (f'?{address.query}' if address.query else '')
+        self.sock.sendall((f'GET {target} HTTP/1.1\r\nHost: {address.netloc}\r\n'
                            'Upgrade: websocket\r\nConnection: Upgrade\r\n'
                            f'Sec-WebSocket-Key: {nonce}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
         status = self.reader.readline().split()

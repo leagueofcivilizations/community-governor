@@ -121,9 +121,10 @@ def outfit(town, party, towns, destination=None):
     voyage = Expedition(town, site, party, loads, units, walk, destination)
     retire = [person.born + RETIRE * content.year for person in party]
     if destination:
+        settler = next(iter(party))
         print(f'settler t={tick} town={town.obs.number} to={destination.obs.number} '
               f'due={destination.lineage.due} minimum_left={town.lineage.minimum - 1} '
-              f'required={town.lineage.required} id={person.ident} retire={retire} '
+              f'required={town.lineage.required} id={settler.ident} retire={retire} '
               f'seeds={seeds} food={units}', flush=True)
         return voyage
     world.centers.update(district.home for district in districts)
@@ -317,16 +318,17 @@ class Expedition:
         while person.pack.count[content.crop.item] < seeds:
             available, pos = world.granary.source()
             if not available:
-                yield self.town.next_plan
-                continue
-            yield from withdraw(world, pos, min(available, seeds - person.pack.count[content.crop.item]))
+                return self.abandon('seed short at departure')
+            result = yield from withdraw(world, pos, min(available, seeds - person.pack.count[content.crop.item]))
+            if not result['ok']:
+                return self.abandon('could not withdraw seed')
         yield from jobs.walk(world, person, world.cache_pos)
         food = content.staple
         while person.pack.count[food] < self.units:
             qty = self.units - person.pack.count[food]
             result = yield 'retrieve', f'{content.names[food]} {qty}'
             if not result['ok']:
-                yield self.town.next_plan
+                return self.abandon('cache short at departure')
         self.carried += person.pack.food(world.tick)
         self.town.obs.decision(world.tick, person, 'walk', f'{seeds} seeds and {self.units} provisions to {self.site}')
         if not (yield from jobs.walk(world, person, self.site)):

@@ -103,8 +103,9 @@ class Observer:
             print(f'town_final {prefix} alive={alive} peak={self.peak} births={self.totals["births"]} '
                   f'deaths={counts(self.deaths)} store={store:.0f} days={days:.2f} convertible={convertible}')
             if self.number == 1:
-                print(f'timing_final {clock} ms_avg={self.total_ms/tick:.6f} ms_worst={self.worst:.4f} '
-                      f'touched={self.total_touched/tick:.4f} tps={tick/(perf_counter()-self.started):.0f}')
+                ticks = max(1, tick)
+                print(f'timing_final {clock} ms_avg={self.total_ms/ticks:.6f} ms_worst={self.worst:.4f} '
+                      f'touched={self.total_touched/ticks:.4f} tps={tick/(perf_counter()-self.started):.0f}')
             return
         span = tick - self.since
         plan = town.lineage
@@ -144,7 +145,7 @@ class Observer:
         self.production(town.farm, prefix)
         granary = world.granary
         baked = self.flows['baked']
-        stalled = convertible > town.budget and not baked
+        stalled = bool(town.members) and convertible > town.budget and not baked
         print(f'kitchen {prefix} convertible={convertible} season={town.budget:.0f} '
               f'order={granary.limit} raw={granary.quantity(granary.item)} '
               f'incoming={sum(granary.incoming[pos] for pos in granary.kitchens)} '

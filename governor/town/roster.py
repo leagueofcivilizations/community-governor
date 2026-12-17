@@ -158,6 +158,7 @@ class Roster:
         return sorted((slot for _, slot in births[end:adult]), key=self.order.get)
 
     def update(self, person):
+        self.town.people.dirty.discard(person.slot)
         if person.destination or (self.town.world.home and person.pos != self.town.world.home):
             trips.refresh(person)
         if person.worker(person.updated):

@@ -131,6 +131,15 @@ def settle(world, person, stone, field_share):
         result = yield 'plant', world.content.names[world.content.stone]
         if not result['ok']:
             world.home = None
+            reason = result.get('reason')
+            if reason in ('too_close', 'occupied', 'wrong_terrain', 'invalid_tile'):
+                world.rejected_stones.add(stone)
+            if reason == 'too_close':
+                target = world.frontier(person.pos, world.content.crop.terrain)
+                if target:
+                    yield from walk(world, person, target)
+                else:
+                    yield world.tick + world.content.period
             return
         world.stone = stone
         world.blocked.add(stone)
