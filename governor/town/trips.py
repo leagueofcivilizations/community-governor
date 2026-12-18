@@ -87,9 +87,9 @@ def forage(person, node, count, depot=None):
 
 
 def confirm(person, data):
-    """A material run has no edible proceeds. Check the actual route before the first step."""
+    """Check the actual route before the first step whenever an outbound detour exceeds straight-line distance."""
     trip, world = person.trip, person.town.world
-    if not trip or not trip.material or person.destination != trip.target or person.pos != world.home:
+    if not trip or person.destination != trip.target or person.destination == world.home:
         return True
     steps = data['path_tiles']
     if steps <= distance(person.pos, trip.target):
@@ -97,9 +97,25 @@ def confirm(person, data):
     key = person.pos, trip.target
     cost, ticks = world.crossings.get(key, (0, 0))
     world.crossings[key] = max(cost, steps * world.stride_cost), max(ticks, data['eta_ticks'])
-    revised = quote(person, trip.target, trip.work)
-    if (steps <= world.radius or revised.food >= 0) and person.town.roster.allows(person, revised):
-        return True
+    if trip.material:
+        if person.pos != world.home:
+            return True
+        revised = quote(person, trip.target, trip.work)
+        if (steps <= world.radius or revised.food >= 0) and person.town.roster.allows(person, revised):
+            return True
+    else:
+        content = person.content
+        if not world.built or world.granary.food(world.tick) < content.meal:
+            return True
+        revised = quote(person, trip.target, trip.work, via=trip.via)
+        age = person.age(world.tick)
+        rest = content.rest * content.recovery(age, person.food)
+        out_effort = steps * world.stride_cost
+        out_ticks = data['eta_ticks'] + ceil(max(0, out_effort - person.energy) / rest)
+        out_debit = out_ticks * content.consumption(age) + out_effort * content.activity
+        survival = person.food + person.pack.food(world.tick + out_ticks)
+        if survival > out_debit + content.meal and person.town.roster.allows(person, revised):
+            return True
     person.town.obs.decision(world.tick, person, 'recall',
                              f'route={steps} back={revised.back} debit={revised.debit:.0f}')
     return False

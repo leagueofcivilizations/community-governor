@@ -4,8 +4,9 @@
 
 A town-based starter governor for League of Civilizations. The aim is a
 program you can read in an afternoon, run from one founder and fork to try
-your own ideas. It trains in local `lociv train` worlds and plays ranked
-through `ranked.py` (see [Play ranked](#play-ranked)).
+your own ideas. It trains in local `lociv train` worlds, plays ranked
+through `ranked.py` (see [Play ranked](#play-ranked)), and plays the hosted
+live world through `live.py` (see [Play live](#play-live)).
 
 The town asks how long the pantry will feed everyone. If it needs more
 meals, it works backwards through the recipes. Should someone bake, bring
@@ -85,6 +86,21 @@ docker save my-gov | gzip > my-gov.tar.gz
 
 From `lociv` 0.2.5, `lociv practice -- python3 ranked.py` plays a full local
 ranked set against the League boss, which is this governor at `6c45d6f`.
+
+## Play live
+
+`live.py` plays a hosted live-clock world founded with `lociv join`. It uses
+`wss://` with `permessage-deflate`, tracks the world's live clock without
+`step`/`done` frames, and reconnects on transient drops while keeping town
+state in memory.
+
+```sh
+lociv join --json > join.json
+LOCIV_API_URL=$(python3 -c 'import json; print(json.load(open("join.json"))["http_url"])') \
+LOCIV_WS_URL=$(python3 -c 'import json; print(json.load(open("join.json"))["ws_url"])') \
+LOCIV_PLAYER_KEY=$(python3 -c 'import json; print(json.load(open("join.json"))["player_key"])') \
+python3 live.py --decisions live-decisions.log
+```
 
 ## Principles
 

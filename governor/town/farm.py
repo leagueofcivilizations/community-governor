@@ -48,11 +48,11 @@ class Stage:
         self.tools = self.ready = 0
         self.samples = deque(maxlen=years * content.year // content.season)
 
-    def reset(self, tick, elapsed):
+    def reset(self, tick, elapsed, season=False):
         self.assigned += self.crew * elapsed
         self.peak = max(self.peak, self.crew)
         self.crew = self.remaining = self.required = 0
-        if not self.samples or (tick - 1) % self.content.season == 0:
+        if not self.samples or season or (tick - 1) % self.content.season == 0:
             self.samples.append((self.produced, self.days))
 
     def size(self, units, batches, ticks):
@@ -267,10 +267,11 @@ class Farm:
         cutting = crop.harvest[0] <= phase < crop.harvest[1]
         self.assignments.clear()
         self.shifts.clear()
+        season = self.town.crossed(tick, content.season)
         for stage in self.stages:
-            stage.reset(tick, elapsed)
+            stage.reset(tick, elapsed, season)
         stored_food = self.granary.food(tick - 1)
-        if (tick - 1) % content.season == 0:
+        if season:
             gap = self.town.target - stored_food - self.stored_food()
             self.gaps.append(max(0, gap))
             if spring:
@@ -372,7 +373,7 @@ class Farm:
         """Buy one workspace at a time, keeping enough raw bins for the reserve."""
         town, content, granary = self.town, self.content, self.granary
         buffers = town.buffers
-        if (tick - 1) % content.season == 0:
+        if town.crossed(tick, content.season):
             self.served = town.flow.baked - self.last_baked
             self.last_baked = town.flow.baked
             self.saturated = False

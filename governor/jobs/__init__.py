@@ -49,8 +49,11 @@ def travel(world, person, target):
         spent += max(0, energy - person.energy)
         if result.get('reason') == 'no_stamina':
             yield from rest(world, person, world.content.period * world.content.rest)
+        elif result.get('reason') == 'interrupted':
+            continue
         elif not result['ok']:
-            world.blocked.add(target)
+            if target != world.home and result.get('reason') not in ('too_far', 'no_path', 'superseded'):
+                world.blocked.add(target)
             return False
     if walking:
         key = (origin, target)
@@ -217,6 +220,10 @@ def raise_child(town, person):
                 result = yield 'raise', ''
                 if steps:
                     yield from deposit(world, person)
+                    return
+                if result.get('reason') == 'population_cap':
+                    yield from deposit(world, person)
+                    yield town.next_plan
                     return
                 if result.get('reason') != 'not_enough_food':
                     return

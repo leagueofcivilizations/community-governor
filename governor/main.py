@@ -19,9 +19,10 @@ CONDITION_TICKS = 25
 
 
 class Governor:
-    def __init__(self, content, obs):
+    def __init__(self, content, obs, *, start_tick=0, live=False):
         self.content = content
         self.obs = obs
+        self.live = live
         self.world = World(content)
         self.people = People(content)
         self.town = self.people.origin = Town(self.world, self.people, obs)
@@ -31,8 +32,14 @@ class Governor:
         self.parents = {}
         self.moving = {}
         self.started = False
-        self.step = 0
-        self.tick = 0
+        self.pace_ms = 40
+        self.step = start_tick
+        self.tick = start_tick
+        obs.start_tick = start_tick
+        obs.reset(start_tick)
+        self.town.next_plan = start_tick + 1
+        self.town.last_plan = start_tick + 1
+        self.town.prev_plan = start_tick + 1
 
     def death(self, person, cause):
         person.pos = self.moving.pop(person.ident, person.pos)
@@ -246,10 +253,39 @@ class Governor:
         kind = frame['type']
         data = frame.get('data', {})
         if kind == 'auth_ok':
-            for body in data['puppets']:
-                self.people.register(body['puppet_id'], point(body), 0, founder=True)
-                self.world.survey(point(body))
-            self.started = True
+            clock = data.get('clock') or {}
+            if clock.get('pace_ms'):
+                self.pace_ms = clock['pace_ms']
+            puppets = [body for body in data['puppets'] if not body.get('dead')]
+            if not self.started:
+                for body in puppets:
+                    self.people.register(body['puppet_id'], point(body), self.tick, founder=True)
+                    self.world.survey(point(body))
+                self.started = True
+            else:
+                present = {body['puppet_id']: body for body in puppets}
+                for ident in list(self.people.live):
+                    if ident not in present:
+                        self.death(self.people.live[ident], 'unknown')
+                for ident, body in present.items():
+                    pos = point(body)
+                    if ident in self.people.live:
+                        person = self.people.live[ident]
+                        person.pos = pos
+                        self.world.survey(pos)
+                        if person.job:
+                            person.job.close()
+                            person.job = None
+                        person.destination = person.trip = person.reply = None
+                        self.people.touch(person, self.tick)
+                        self.people.wake(person, self.tick + 1)
+                    else:
+                        self.people.register(ident, pos, self.tick, founder=body.get('name') == 'founder')
+                        self.world.survey(pos)
+                self.moving.clear()
+                for town in self.towns:
+                    if town.members:
+                        town.next_plan = self.tick + 1
         elif kind == 'terrain':
             self.world.terrain(data)
             for town in self.towns[1:]:
@@ -263,15 +299,17 @@ class Governor:
         elif kind == 'tick':
             self.tick = max(self.tick, data.get('sim_tick', 0))
         elif kind == 'clock_changed' and '(founder)' in data.get('waiting_for', []):
-            if self.started and self.step > 0 and len(self.people.live) == 1:
+            if not self.live and self.started and self.step > 0 and len(self.people.live) == 1:
                 self.death(next(iter(self.people.live.values())), 'unknown')
         elif kind == 'faction_events':
             self.events(data)
         elif kind == 'action_results':
             for result in frame['results']:
                 self.result(result)
+        elif kind == 'action_result':
+            self.result(frame)
         elif kind in ('error', 'auth_fail'):
-            raise RuntimeError(f'training protocol: {kind}')
+            raise RuntimeError(f'protocol {kind}: {frame.get("error", "")}'.strip())
 
     def report(self, tick, final=False):
         deaths = Counter()
@@ -328,6 +366,89 @@ class Governor:
             self.people.touched.clear()
             elapsed = 0
         self.report(self.tick, final=True)
+
+    def play_live(self, client):
+        """Drive decisions against a live-clock world (no step or done frames)."""
+        self.live = True
+        anchor_tick, anchor_at = self.tick, perf_counter()
+        last_tick = self.tick
+        last_season = self.tick // self.content.season
+        last_rx = anchor_at
+        burst_end = anchor_at + 2.0
+        while perf_counter() < burst_end:
+            frame = client.receive(timeout=0.15)
+            if frame is None:
+                if self.started and self.world.tiles:
+                    break
+                continue
+            last_rx = perf_counter()
+            self.frame(frame)
+            if self.tick > anchor_tick:
+                anchor_tick, anchor_at = self.tick, last_rx
+                last_tick = max(last_tick, self.tick)
+        if self.started and not self.people.live:
+            self.report(self.tick, final=True)
+            return
+        while True:
+            tps = 1000 / max(1, self.pace_ms)
+            now_at = perf_counter()
+            est = max(last_tick, self.tick, anchor_tick + min(200, int((now_at - anchor_at) * tps)))
+            next_plan = min(town.next_plan for town in self.towns)
+            next_wake = min(self.people.next_due(), next_plan)
+            if client.has_buffered():
+                wait = 0.0
+            elif next_wake <= est:
+                wait = 0.005
+            else:
+                wait = min(0.04, max(0.005, (next_wake - est) / tps))
+            frame = client.receive(timeout=wait)
+            start = perf_counter()
+            elapsed = 0
+            while frame is not None:
+                last_rx = perf_counter()
+                elapsed += client.decode_seconds
+                self.frame(frame)
+                if self.tick > anchor_tick:
+                    anchor_tick, anchor_at = self.tick, last_rx
+                if self.started and not self.people.live:
+                    self.report(self.tick, final=True)
+                    return
+                if not client.has_buffered():
+                    break
+                frame = client.receive(timeout=0.0)
+            now_at = perf_counter()
+            if now_at - last_rx >= 15.0:
+                client.send({'type': 'ping'})
+                last_rx = now_at
+            tick = max(last_tick, self.tick + 1, anchor_tick + min(200, int((now_at - anchor_at) * tps)))
+            last_tick = self.step = tick
+            if not self.started:
+                continue
+            ran = False
+            for town in self.towns:
+                town.world.tick = tick
+                if tick >= town.next_plan:
+                    ran = True
+                    for ident, pos in self.moving.items():
+                        if person := self.people.live.get(ident):
+                            self.people.touch(person, tick)
+                            person.pos = pos
+                    self.moving.clear()
+                    voyage = town.expedition
+                    if voyage and len(voyage.arrived) == len(voyage.party):
+                        self.found(town, voyage, tick)
+                    town.plan(tick, self.towns)
+            season = (tick - 1) // self.content.season
+            if season > last_season:
+                last_season = season
+                self.report(season * self.content.season)
+            actions = self.people.decisions(tick)
+            if actions:
+                ran = True
+                client.send(dict(type='actions', actions=actions))
+            if ran or elapsed:
+                self.obs.cost(elapsed + perf_counter() - start, len(self.people.touched))
+                self.people.touched.clear()
 
 
 def main():

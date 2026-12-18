@@ -36,10 +36,10 @@ class FoodFlow:
         if baked:
             self.baked += value
 
-    def accrue(self, now, elapsed, rate, hands):
+    def accrue(self, now, elapsed, rate, hands, meal=False):
         self.worker_days += hands * elapsed / self.content.day
         self.basal += rate * elapsed
-        if not self.samples or now % self.content.period == 0:
+        if not self.samples or meal or now % self.content.period == 0:
             self.samples.append((now, self.deposits, self.meals, self.basal, self.worker_days,
                                  self.baked, self.withdrawals, self.crop, self.annex_meals))
 
@@ -84,15 +84,23 @@ class Town:
         self.farm = Farm(self, FLOW_YEARS)
         self.labor = Labor(self)
         self.last_plan = 1
+        self.prev_plan = 1
         self.ration = 'full'
         self.order = 'full'
+
+    def crossed(self, tick, span):
+        now = tick - 1
+        return now % span == 0 or now // span > (self.prev_plan - 1) // span
 
     def plan(self, tick, towns=()):
         world, content = self.world, self.content
         self.next_plan = tick + content.period - (tick - 1) % content.period
         now = tick - 1
-        elapsed = tick - self.last_plan
-        self.flow.accrue(now, elapsed, self.rate, len(self.crew))
+        self.prev_plan = self.last_plan
+        elapsed = max(0, tick - self.last_plan)
+        meal = self.crossed(tick, content.period)
+        season = self.crossed(tick, content.season)
+        self.flow.accrue(now, elapsed, self.rate, len(self.crew), meal=meal)
         self.last_plan = tick
         if world.cache.stacks:
             before = world.cache.count[content.staple]
@@ -104,7 +112,7 @@ class Town:
             self.obs.add('pantry_checks', 1)
             self.obs.add('pantry_empty', int(not stored))
         workers = self.roster.plan(tick, FLOW_YEARS)
-        if now % content.season == 0:
+        if season:
             self.stock += sum(person.pack.food(now) for person in self.members.values())
         self.forecast(tick)
         if self.expedition:
@@ -118,7 +126,7 @@ class Town:
         if not value and workers:
             value = self.people.slots[workers[0]].pack.best(tick)[0]
         self.order = self.meal_share(value)
-        if self.waiting and now % content.period == 0:
+        if self.waiting and meal:
             self.recall(tick)
 
     def recall(self, tick):
@@ -261,6 +269,11 @@ class Town:
                 close = (harvest // content.season + 1) * content.season
                 recovery = content.rest * content.recovery(person.age(world.tick), person.food)
                 if trip.ready(field + kitchen, recovery) > close:
+                    continue
+            approach = (trip.back - world.tick) - trip.delivery
+            if person.pos != world.home and world.granary.food(world.tick) >= content.meal:
+                survival = person.food + person.pack.food(world.tick + approach)
+                if survival <= approach * content.consumption(person.age(world.tick)) + content.meal:
                     continue
             load = person.pack.food(trip.back) + qty * content.worth(node.item, trip.delivery)
             if load >= trip.debit and self.roster.allows(person, trip):
@@ -424,6 +437,8 @@ class Town:
     def provision(self, person, carried, short):
         world, content = self.world, self.content
         stored = world.granary.food(world.tick)
+        if person.pos != world.home and not carried and stored >= content.meal and person.food < content.hungry:
+            return self.assignment(person, 'return', 'hungry away from pantry', jobs.walk(world, person, world.home))
         urgent = stored < self.reserve and short
         supplement = self.flow.baked > 0
         shift = self.farm.shifts.get(person.slot) if stored or supplement else None

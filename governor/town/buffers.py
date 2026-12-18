@@ -58,13 +58,17 @@ class Buffers:
         batch = self.content.chain[-1][1].output * self.value[self.food]
         demand = ceil(max(0, shortfall) / batch)
         raw = max(0, granary.total - bank)
+        bins = max(0, granary.extra - max(0, bank - granary.quantity(granary.item)))
         for stage in lines:
             stage.orders.clear()
         for index, site in enumerate(granary.kitchens):
             share = ceil(demand / (len(granary.kitchens) - index))
-            self.reserve(lines, granary, site, raw, share * self.content.chain[-1][1].output)
+            local = granary.kitchens[site].count[granary.item]
+            supply = min(raw, local + bins)
+            self.reserve(lines, granary, site, supply, share * self.content.chain[-1][1].output)
             demand -= share
             raw -= granary.limits[site]
+            bins = max(0, bins - max(0, granary.limits[site] - local))
         for stage, (_, recipe) in reversed(lines.items()):
             yield stage, recipe, sum(stage.orders.values())
 
