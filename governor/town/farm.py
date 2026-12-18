@@ -10,10 +10,10 @@ from governor.world import Field, Stock, distance
 from . import trips
 
 
-def tend_gain(content, plot, tick, arrival):
+def tend_gain(content, plot, tick, arrival, offset=0):
     """Extra cut at harvest, at neutral latitude/weather (rules §10, 95% maturity)."""
     crop = content.crop
-    phase = tick % content.year
+    phase = (tick + offset) % content.year
     visit = phase + max(arrival, plot.renew) - tick
     remaining = covered = 0
     for start, end in crop.growth:
@@ -259,7 +259,7 @@ class Farm:
     def plan(self, tick, workers, elapsed):
         """Price meal work first, then match the nearest field bids within that budget."""
         world, content, crop = self.world, self.content, self.crop
-        phase = tick % content.year
+        phase = world.phase(tick)
         self.spring_end = tick - phase + crop.sow[1]
         self.close = tick - phase + crop.harvest[1]
         harvest = (crop.harvest[0] - phase) % content.year or content.year
@@ -311,7 +311,7 @@ class Farm:
             ready = [offer for offer in nearby if offer.slot in available]
             self.allocate(available, stage, ready[:size])
 
-        opening = (tick - 1) // content.season * content.season
+        opening = (world.calendar_tick(tick) - 1) // content.season * content.season - world.calendar_offset
         self.awaiting_crop = (self.baked_at <= opening and self.pipeline <= self.town.budget
                               and self.town.next_plan > opening + content.season)
         last_dispatch = opening + content.season - self.town.buffers.lead - content.period
@@ -404,7 +404,7 @@ class Farm:
         offers = self.town.roster.offers
         buffers = self.town.buffers
         tick = self.world.tick
-        phase = self.world.tick % self.content.year
+        phase = self.world.phase()
         start, end = self.crop.harvest
         transit = (len(self.lines) - 1) * self.content.period
         gap = end - max(phase, start) if start - buffers.lead - transit <= phase < end else 0
@@ -414,7 +414,7 @@ class Farm:
         shortfall = target - self.granary.food(tick - 1)
         self.handoff.clear()
         season = self.content.season
-        opening = (self.world.tick - 1) // season * season
+        opening = (self.world.calendar_tick(tick) - 1) // season * season - self.world.calendar_offset
         if self.pipeline and self.baked_at <= opening:
             shortfall = max(shortfall, buffers.value[buffers.food])
             units = 1
@@ -604,7 +604,8 @@ class Farm:
                 output = units * (self.crop.capacity - 1)
             elif stage is self.tend:
                 _, approach = trips.crossing(world, person.pos, plot.pos, self.content.walk_ticks)
-                output = tend_gain(self.content, plot, world.tick, world.tick + approach + actions)
+                output = tend_gain(self.content, plot, world.tick, world.tick + approach + actions,
+                                   world.calendar_offset)
             else:
                 output = units
             gain = output * self.town.buffers.value[self.crop.item]

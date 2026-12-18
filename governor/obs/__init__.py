@@ -98,7 +98,7 @@ class Observer:
         alive = len(town.members)
         buffers = town.buffers
         convertible = town.farm.stored_food()
-        clock = f't={tick} year={tick/content.year:.2f}'
+        clock = f't={tick} year={world.calendar_tick(tick)/content.year:.2f}'
         prefix = f'{clock} town={self.number}'
         if final:
             print(f'town_final {prefix} alive={alive} peak={self.peak} births={self.totals["births"]} '
