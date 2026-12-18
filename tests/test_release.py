@@ -230,6 +230,7 @@ class ReleaseTests(unittest.TestCase):
         }})
         founder = gov.people.live[7]
         self.assertAlmostEqual(founder.age(start_tick), 18.0)
+        self.assertEqual(founder.food, self.content.full)
         self.assertTrue(founder.worker(start_tick))
         gov.tick = start_tick + 50
         gov.frame({'type': 'auth_ok', 'data': {

@@ -8,7 +8,7 @@ from governor.world import Stock
 
 
 class Person:
-    def __init__(self, content, ident, slot, pos, born):
+    def __init__(self, content, ident, slot, pos, born, updated=0):
         self.content = content
         self.ident = ident
         self.slot = slot
@@ -18,7 +18,7 @@ class Person:
         self.energy = content.energy
         self.food = content.full
         self.rate = content.idle
-        self.updated = max(born, 0)
+        self.updated = max(born, updated)
         self.due = inf
         self.job = None
         self.destination = self.trip = None
@@ -69,7 +69,7 @@ class People:
 
     def register(self, ident, pos, tick, founder=False, town=None):
         born = tick - FOUNDER_AGE * self.content.year if founder else tick
-        person = Person(self.content, ident, len(self.slots), pos, born)
+        person = Person(self.content, ident, len(self.slots), pos, born, tick)
         if founder:
             person.pack.put(self.content.stone, 1, tick)
         self.slots.append(person)
