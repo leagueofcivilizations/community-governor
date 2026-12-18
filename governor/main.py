@@ -33,6 +33,7 @@ class Governor:
         self.moving = {}
         self.started = False
         self.calendar_synced = False
+        self.calendar_exact = False
         self.live_synced = False
         self.pace_ms = 40
         self.step = start_tick
@@ -43,15 +44,20 @@ class Governor:
         self.town.last_plan = start_tick + 1
         self.town.prev_plan = start_tick + 1
 
-    def sync_calendar(self, sim_tick, years):
+    def sync_calendar(self, sim_tick, years, exact=False):
         """Align calendar_offset to the server's world clock (differs from sim_tick on restored worlds)."""
         if years is None or sim_tick is None:
             return
         offset = round(float(years) * self.content.year) - int(sim_tick)
         if abs(offset) <= 2:
             offset = 0
-        if not self.calendar_synced or abs(offset - self.world.calendar_offset) > 2:
+        if not exact and self.calendar_exact and abs(offset - self.world.calendar_offset) <= 100:
+            return
+        tol = 2 if exact else 60
+        if not self.calendar_synced or (exact and not self.calendar_exact) or abs(offset - self.world.calendar_offset) > tol:
             self.calendar_synced = True
+            if exact:
+                self.calendar_exact = True
             for town in self.towns:
                 town.world.calendar_offset = offset
             if self.live and offset:
@@ -318,7 +324,7 @@ class Governor:
         elif kind == 'tick':
             sim_tick = data.get('sim_tick', 0)
             self.tick = max(self.tick, sim_tick)
-            self.sync_calendar(sim_tick, data.get('year'))
+            self.sync_calendar(sim_tick, data.get('year'), exact=True)
         elif kind == 'clock_changed' and '(founder)' in data.get('waiting_for', []):
             if not self.live and self.started and self.step > 0 and len(self.people.live) == 1:
                 self.death(next(iter(self.people.live.values())), 'unknown')

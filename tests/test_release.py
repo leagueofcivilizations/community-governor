@@ -280,6 +280,10 @@ class ReleaseTests(unittest.TestCase):
         gov.frame({'type': 'tick', 'data': {'sim_tick': 1380250, 'year': (2715 * 6000 + 3250) / 6000.0}})
         self.assertEqual(gov.world.phase(1380250), 3250)
         self.assertEqual(gov.world.phase(1380250 + 2750), 0)
+        # Coarse 2-decimal action_result game_time must not wobble exact offset.
+        exact_off = gov.world.calendar_offset
+        gov.sync_calendar(1380260, 2715.55, exact=False)
+        self.assertEqual(gov.world.calendar_offset, exact_off)
         # Fresh world stays at offset 0 even with 4-decimal game_time rounding.
         fresh = Governor(self.content, Observer(StringIO()), start_tick=0, live=False)
         fresh.sync_calendar(49, 0.0082)
