@@ -20,12 +20,13 @@ a missed batch. It doesn't make a pantry with no cooks safe.
   Seed 2 at 170.50 had 670 people and a 104.93 ms interval. Seed 3 also
   hit 119.20 ms at only 342 people (168.25). The logs time the controller,
   not the individual call. Profile these windows before blaming town size.
-- **Observed** · Seed 4, `115f02c`, `python3 -m governor --train --years 10 --seed 4`:
-  the lone founder was away from home at tick 31826 with stomach 230 and
-  48,987 food stored, took another wild-foraging trip instead of returning
-  home, and died at 33750 (5.62) with stomach 0 (logged as `unknown`
-  because `clock_changed` arrived before `died`). The [seed 5 result](FINDINGS.md#a-shift-needs-someone-who-can-get-back)
-  covers a late first batch in ordinary training. The reported 1024 × 1024
+- **Measured** · Seed 4 previously ended at year 5.62 on `115f02c`: the lone
+  founder accepted a 175-tile barrier detour while hungry away from home
+  (`trips.confirm` only checked material trips from home), and a failed return
+  walk could blacklist `world.home` in `jobs.travel`. Recalling lethal
+  outbound detours, protecting `world.home` from blacklisting, and clearing
+  stale replies on new jobs fixed it: Seed 4 now reaches **116 alive at year
+  60** (116 births, `old_age:1`, 0 alarms). The reported 1024 × 1024
   procedural setup still needs a direct test.
 
 ## Three rules to retire

@@ -183,3 +183,89 @@ class ReleaseTests(unittest.TestCase):
             self.world.terrain({'x': 0, 'y': 0, 'tiles': [[next(iter(self.content.crop.terrain))]]})
             self.world.farmland()
             self.assertEqual(calls, 2)
+
+    def test_hungry_away_gatherer_returns_home_instead_of_chaining_wild_trip(self):
+        self.world.store.put(self.content.staple, 50, 1)
+        self.town.plan(1)
+        self.person.pos = (34, 27)
+        self.person.food = 230
+        self.world.observe(dict(id=99, type='appeared', entity='resource',
+                                name=self.content.names[self.content.staple],
+                                data=dict(x=40, y=30, stock=5)), 1)
+        job = self.town.provision(self.person, 0, True)
+        self.assertEqual(next(job), ('goto', '10,10'))
+
+    def test_multi_kitchen_orders_do_not_claim_raw_from_other_kitchen(self):
+        grain = self.content.crop.item
+        granary = self.world.granary
+        other = (11, 10)
+        granary.kitchens[other] = type(self.world.store)(self.content)
+        granary.kitchens[other].put(grain, 100, 1)
+        self.town.plan(1)
+        mill = next(iter(self.town.farm.lines))
+        list(self.town.buffers.orders(self.town.farm.lines, granary, 0, 50_000))
+        self.assertEqual(granary.limits[None], 0)
+        self.assertGreater(granary.limits[other], 0)
+        self.assertNotIn(None, mill.orders)
+        self.assertIn(other, mill.orders)
+
+    def test_websocket_permessage_deflate_decompresses_server_frame(self):
+        import zlib
+        payload = b'{"type":"tick","data":{"sim_tick":42}}'
+        comp = zlib.compressobj(6, zlib.DEFLATED, -zlib.MAX_WBITS)
+        raw = comp.compress(payload) + comp.flush(zlib.Z_SYNC_FLUSH)
+        raw = raw[:-4]
+        frame = bytes([0x80 | 0x40 | 0x01, len(raw)]) + raw
+        ws = WebSocket(None, BytesIO(frame))
+        ws.deflate = True
+        ws.inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+        self.assertEqual(ws.receive(), {'type': 'tick', 'data': {'sim_tick': 42}})
+
+    def test_live_start_tick_ages_founder_and_reconnect_keeps_state(self):
+        start_tick = 1_300_000
+        gov = Governor(self.content, Observer(StringIO()), start_tick=start_tick, live=True)
+        gov.frame({'type': 'auth_ok', 'data': {
+            'clock': {'budget_ms': 0, 'pace_ms': 40},
+            'puppets': [{'puppet_id': 7, 'name': 'founder', 'dead': False, 'x': 100, 'y': 200}],
+        }})
+        founder = gov.people.live[7]
+        self.assertAlmostEqual(founder.age(start_tick), 18.0)
+        self.assertTrue(founder.worker(start_tick))
+        gov.tick = start_tick + 50
+        gov.frame({'type': 'auth_ok', 'data': {
+            'clock': {'budget_ms': 0, 'pace_ms': 40},
+            'puppets': [{'puppet_id': 7, 'name': 'founder', 'dead': False, 'x': 102, 'y': 201}],
+        }})
+        self.assertIs(gov.people.live[7], founder)
+        self.assertEqual(founder.pos, (102, 201))
+        self.assertAlmostEqual(founder.age(start_tick + 50), 18.0 + 50 / self.content.year)
+
+    def test_travel_never_blacklists_home_and_fresh_job_clears_stale_reply(self):
+        self.person.pos = (20, 20)
+        walk = jobs.travel(self.world, self.person, self.world.home)
+        self.assertEqual(next(walk), ('goto', '10,10'))
+        with self.assertRaises(StopIteration):
+            walk.send({'ok': False, 'reason': 'too_far'})
+        self.assertNotIn(self.world.home, self.world.blocked)
+
+        self.person.job = None
+        self.person.reply = {'ok': False, 'reason': 'interrupted'}
+        self.town.plan(1)
+        self.person.execute(self.town)
+        self.assertIsNone(self.person.reply)
+
+    def test_confirm_recalls_lethal_outbound_food_detour_but_never_walk_home(self):
+        from governor.town import trips
+        self.world.store.put(self.content.staple, 50, 1)
+        self.person.pos = (30, 30)
+        self.person.food = 300
+        self.person.energy = 100
+        target = (40, 30)
+        self.person.destination = target
+        self.person.trip = trips.Trip(target, 5, None, 100, 50, 100, 100, 50)
+        self.assertFalse(trips.confirm(self.person, {'path_tiles': 175, 'eta_ticks': 450}))
+        self.assertIn(((30, 30), target), self.world.crossings)
+
+        self.person.destination = self.world.home
+        self.person.trip = trips.Trip(self.world.home, 0, None, 100, 50, 100, 100, 50)
+        self.assertTrue(trips.confirm(self.person, {'path_tiles': 175, 'eta_ticks': 450}))

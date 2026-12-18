@@ -172,13 +172,13 @@ class Roster:
 
     def plan(self, tick, horizon):
         town = self.town
-        if (tick - 1) % town.content.season == 0:
+        if town.crossed(tick, town.content.season):
             self.births = sorted((person.born, person.slot) for person in town.members.values())
             for person in town.members.values():
                 town.people.touch(person, tick)
                 person.pack.expire(tick - 1)
         slots = self.price(tick, horizon)
-        meal = (tick - 1) % town.content.period == 0
+        meal = town.crossed(tick, town.content.period)
         if meal and town.waiting:
             for slot in town.waiting.difference(slots):
                 town.people.wake(town.members[slot], tick)

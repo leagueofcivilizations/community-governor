@@ -51,6 +51,7 @@ class Observer:
         self.peak = 1
         self.worker_days = 0
         self.total_ms = self.worst = self.total_touched = 0
+        self.start_tick = 0
         self.started = perf_counter()
         self.reset(0)
 
@@ -103,9 +104,9 @@ class Observer:
             print(f'town_final {prefix} alive={alive} peak={self.peak} births={self.totals["births"]} '
                   f'deaths={counts(self.deaths)} store={store:.0f} days={days:.2f} convertible={convertible}')
             if self.number == 1:
-                ticks = max(1, tick)
+                ticks = max(1, tick - self.start_tick)
                 print(f'timing_final {clock} ms_avg={self.total_ms/ticks:.6f} ms_worst={self.worst:.4f} '
-                      f'touched={self.total_touched/ticks:.4f} tps={tick/(perf_counter()-self.started):.0f}')
+                      f'touched={self.total_touched/ticks:.4f} tps={(tick-self.start_tick)/(perf_counter()-self.started):.0f}')
             return
         span = tick - self.since
         plan = town.lineage

@@ -47,6 +47,7 @@ class Person:
             assigned = self.job is None
             if assigned:
                 self.job = town.assign(self)
+                self.reply = None
             try:
                 answer, self.reply = self.reply, None
                 return self.job.send(answer)
@@ -67,10 +68,10 @@ class People:
         self.dirty = set()
 
     def register(self, ident, pos, tick, founder=False, town=None):
-        born = -FOUNDER_AGE * self.content.year if founder else tick
+        born = tick - FOUNDER_AGE * self.content.year if founder else tick
         person = Person(self.content, ident, len(self.slots), pos, born)
         if founder:
-            person.pack.put(self.content.stone, 1, 0)
+            person.pack.put(self.content.stone, 1, tick)
         self.slots.append(person)
         self.live[ident] = person
         self.join(person, town or self.origin)
