@@ -89,8 +89,10 @@ class Town:
         self.order = 'full'
 
     def crossed(self, tick, span):
-        now = tick - 1
-        return now % span == 0 or now // span > (self.prev_plan - 1) // span
+        offset = self.world.calendar_offset if span >= self.content.season else 0
+        now = tick + offset - 1
+        prev = self.prev_plan + offset - 1
+        return now % span == 0 or now // span > prev // span
 
     def plan(self, tick, towns=()):
         world, content = self.world, self.content
@@ -266,7 +268,8 @@ class Town:
                 continue
             if shift and shift[2]:
                 harvest, field, kitchen = shift
-                close = (harvest // content.season + 1) * content.season
+                offset = world.calendar_offset
+                close = ((harvest + offset) // content.season + 1) * content.season - offset
                 recovery = content.rest * content.recovery(person.age(world.tick), person.food)
                 if trip.ready(field + kitchen, recovery) > close:
                     continue

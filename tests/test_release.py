@@ -270,3 +270,91 @@ class ReleaseTests(unittest.TestCase):
         self.person.destination = self.world.home
         self.person.trip = trips.Trip(self.world.home, 0, None, 100, 50, 100, 100, 50)
         self.assertTrue(trips.confirm(self.person, {'path_tiles': 175, 'eta_ticks': 450}))
+
+    def test_calendar_offset_syncs_restored_world_seasons(self):
+        from governor.main import Governor
+        from governor.obs import Observer
+        gov = Governor(self.content, Observer(StringIO()), start_tick=1380250, live=True)
+        # Restored world: sim_tick=1380250 (sim phase 250 = fake spring),
+        # but world year=2715.5417 -> world phase 3250 (real autumn).
+        gov.frame({'type': 'tick', 'data': {'sim_tick': 1380250, 'year': (2715 * 6000 + 3250) / 6000.0}})
+        self.assertEqual(gov.world.phase(1380250), 3250)
+        self.assertEqual(gov.world.phase(1380250 + 2750), 0)
+        # Fresh world stays at offset 0 even with 4-decimal game_time rounding.
+        fresh = Governor(self.content, Observer(StringIO()), start_tick=0, live=False)
+        fresh.sync_calendar(49, 0.0082)
+        self.assertEqual(fresh.world.calendar_offset, 0)
+
+    def test_stock_load_rows_preserves_freshness(self):
+        from governor.world import Stock
+        stock = Stock(self.content)
+        staple_name = self.content.names[self.content.staple]
+        stock.load_rows([{'key': staple_name, 'qty': 10, 'freshness': 0.5}], now=50000)
+        expected = 10 * self.content.food[self.content.staple] * 0.5
+        self.assertAlmostEqual(stock.food(50000), expected, delta=1.0)
+
+    def test_sync_live_recovers_settled_camp_and_puppets(self):
+        from governor.main import Governor
+        from governor.obs import Observer
+        staple = self.content.names[self.content.staple]
+        crop = self.content.names[self.content.crop.item]
+        storage = self.content.storage.name
+        stone = self.content.names[self.content.stone]
+        station_name = next(s.name for _, r in self.content.chain for s in r.stations)
+        tool_name = self.content.names[next(t for _, r in self.content.chain for t in r.tools)]
+
+        class FakeClient:
+            def __init__(self):
+                self.replies = []
+
+            def send(self, frame):
+                out = []
+                for act in frame.get('actions', []):
+                    pid, verb, arg = act['puppet_id'], act['action'], act.get('arg', '')
+                    clock = {'tick': 1400000, 'game_time': (2715 * 6000 + 3000) / 6000.0}
+                    if verb == 'status':
+                        age = 29.5 if pid == 10 else 0.2
+                        out.append({'puppet_id': pid, 'action': 'status', 'ok': True,
+                                    'data': {'clock': clock, 'age_years': age,
+                                             'stats': {'stamina': 800, 'food': 9100},
+                                             'faction': {'state': 'settled'}}})
+                    elif verb == 'inventory':
+                        items = [{'name': tool_name, 'qty': 1}] if pid == 10 else []
+                        out.append({'puppet_id': pid, 'action': 'inventory', 'ok': True,
+                                    'data': {'clock': clock, 'items': items}})
+                    elif verb == 'look':
+                        out.append({'puppet_id': pid, 'action': 'look', 'ok': True,
+                                    'data': {'clock': clock, 'buildings': [
+                                        {'name': stone, 'x': 50, 'y': 50, 'passable': False, 'complete': True},
+                                        {'name': storage, 'x': 51, 'y': 50, 'passable': True, 'complete': True},
+                                        {'name': storage, 'x': 52, 'y': 50, 'passable': True, 'complete': True},
+                                        {'name': station_name, 'x': 51, 'y': 51, 'passable': True, 'complete': True},
+                                    ], 'resources': [], 'fires': []}})
+                    elif verb == 'examine':
+                        rows = ([{'key': staple, 'qty': 40, 'freshness': 0.9}] if '@51,50' in arg
+                                else [{'key': crop, 'qty': 6, 'freshness': 1.0}])
+                        out.append({'puppet_id': pid, 'action': 'examine', 'ok': True,
+                                    'data': {'clock': clock, 'items': rows}})
+                self.replies.append({'type': 'action_results', 'results': out})
+
+            def receive(self, timeout=0.0):
+                return self.replies.pop(0) if self.replies else None
+
+        gov = Governor(self.content, Observer(StringIO()), start_tick=1400000, live=True)
+        gov.frame({'type': 'auth_ok', 'data': {'clock': {'pace_ms': 40}, 'puppets': [
+            {'puppet_id': 10, 'name': 'founder', 'dead': False, 'x': 51, 'y': 50},
+            {'puppet_id': 11, 'name': 'child1', 'dead': False, 'x': 51, 'y': 50},
+        ]}})
+        gov.sync_live(FakeClient())
+        self.assertTrue(gov.world.built)
+        self.assertEqual(gov.world.home, (51, 50))
+        self.assertEqual(gov.world.stone, (50, 50))
+        self.assertEqual(gov.world.phase(1400000), 3000)
+        self.assertIn((52, 50), gov.world.granary.bins)
+        self.assertEqual(gov.world.granary.total, 6)
+        self.assertGreater(gov.world.granary.food(1400000), 1000)
+        self.assertTrue(any(s.name == station_name for s in gov.town.farm.stations))
+        self.assertAlmostEqual(gov.people.live[10].age(1400000), 29.5, delta=0.05)
+        self.assertAlmostEqual(gov.people.live[11].age(1400000), 0.2, delta=0.05)
+        self.assertEqual(gov.people.live[10].pack.count[self.content.stone], 0)
+        self.assertEqual(gov.people.live[10].pack.count[self.content.ids[tool_name]], 1)

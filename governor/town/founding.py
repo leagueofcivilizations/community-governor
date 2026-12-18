@@ -239,7 +239,7 @@ class Expedition:
                                        jobs.charge(world, person, charge))
             self.ready.add(person)
         if len(self.ready) == len(self.party) and not self.departing:
-            phase = world.tick % content.year
+            phase = world.phase()
             harvest = (content.crop.harvest[0] - phase) % content.year
             spring = (phase + self.walk) % content.year
             room = content.crop.sow[1] - content.period
@@ -248,7 +248,7 @@ class Expedition:
                               and world.cache.count[content.staple] >= self.order
                               and world.granary.extra >= sum(self.loads.values()) + town.farm.bank)
             if self.departing:
-                print(f'depart t={world.tick} year={world.tick/content.year:.4f} town={town.obs.number} '
+                print(f'depart t={world.tick} year={world.calendar_tick()/content.year:.4f} town={town.obs.number} '
                       f'site={self.site} order={self.order} opening={self.opening} withdrawn={self.withdrawals} '
                       f'received={self.receipts} meals={self.meals} expired={self.expired} '
                       f'cache={world.cache.count[content.staple]}',

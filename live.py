@@ -40,7 +40,7 @@ def main():
     print(f'live connect tick={start_tick} year={start_tick / content.year:.2f}', flush=True)
 
     backoff = 2
-    with open(args.decisions, 'w') if args.decisions else nullcontext(sys.stderr) as stream:
+    with open(args.decisions, 'a') if args.decisions else nullcontext(sys.stderr) as stream:
         with decision_log(stream) as log:
             gov = Governor(content, Observer(log, strict=args.strict), start_tick=start_tick, live=True)
             while True:

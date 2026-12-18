@@ -12,7 +12,7 @@ from governor.net import training
 from governor.obs import Observer, counts, decision_log
 from governor.people import People
 from governor.town import Town, trips
-from governor.world import Stock, World, distance, point
+from governor.world import Field, Stock, World, distance, point
 
 
 CONDITION_TICKS = 25
@@ -32,6 +32,8 @@ class Governor:
         self.parents = {}
         self.moving = {}
         self.started = False
+        self.calendar_synced = False
+        self.live_synced = False
         self.pace_ms = 40
         self.step = start_tick
         self.tick = start_tick
@@ -40,6 +42,21 @@ class Governor:
         self.town.next_plan = start_tick + 1
         self.town.last_plan = start_tick + 1
         self.town.prev_plan = start_tick + 1
+
+    def sync_calendar(self, sim_tick, years):
+        """Align calendar_offset to the server's world clock (differs from sim_tick on restored worlds)."""
+        if years is None or sim_tick is None:
+            return
+        offset = round(float(years) * self.content.year) - int(sim_tick)
+        if abs(offset) <= 2:
+            offset = 0
+        if not self.calendar_synced or abs(offset - self.world.calendar_offset) > 2:
+            self.calendar_synced = True
+            for town in self.towns:
+                town.world.calendar_offset = offset
+            if self.live and offset:
+                print(f'live calendar tick={int(sim_tick)} world_year={float(years):.2f} offset={offset}',
+                      flush=True)
 
     def death(self, person, cause):
         person.pos = self.moving.pop(person.ident, person.pos)
@@ -93,7 +110,7 @@ class Governor:
         town.farm.stations.update(project for project in voyage.party.values()
                                   if project and project is not self.content.storage)
         self.towns.append(town)
-        print(f'found t={tick} year={tick/self.content.year:.4f} town={obs.number} mother={mother.obs.number} '
+        print(f'found t={tick} year={world.calendar_tick(tick)/self.content.year:.4f} town={obs.number} mother={mother.obs.number} '
               f'site={world.home} distance={distance(mother.world.home, world.home)} '
               f'party={len(voyage.party)} food={voyage.units * len(voyage.party)} nutrition={voyage.carried:.0f} '
               f'seeds={sum(voyage.loads.values())} tools={len(town.farm.tools)} '
@@ -122,7 +139,7 @@ class Governor:
                 value = self.content.food[item] * qty
                 if not town.flow.baked:
                     carried = store.count[self.content.staple]
-                    print(f'first_bake t={tick} year={tick/self.content.year:.4f} town={obs.number} '
+                    print(f'first_bake t={tick} year={town.world.calendar_tick(tick)/self.content.year:.4f} town={obs.number} '
                           f'output={qty} provisions_in_store={carried} '
                           f'grant_left_min={max(0, obs.totals["grant"])}', flush=True)
                 town.flow.deposit(value, baked=True)
@@ -173,8 +190,10 @@ class Governor:
         if not person:
             return
         data = result.get('data', {})
-        tick = data.get('clock', {}).get('tick', self.step)
+        clock = data.get('clock') or {}
+        tick = clock.get('tick', self.step)
         self.tick = max(self.tick, tick)
+        self.sync_calendar(clock.get('tick'), clock.get('game_time'))
         self.people.touch(person, tick)
         action = result['action']
         diff = result.get('diff') or {}
@@ -297,7 +316,9 @@ class Governor:
         elif kind == 'puppet_removed' and frame['puppet_id'] in self.people.live:
             self.death(self.people.live[frame['puppet_id']], 'unknown')
         elif kind == 'tick':
-            self.tick = max(self.tick, data.get('sim_tick', 0))
+            sim_tick = data.get('sim_tick', 0)
+            self.tick = max(self.tick, sim_tick)
+            self.sync_calendar(sim_tick, data.get('year'))
         elif kind == 'clock_changed' and '(founder)' in data.get('waiting_for', []):
             if not self.live and self.started and self.step > 0 and len(self.people.live) == 1:
                 self.death(next(iter(self.people.live.values())), 'unknown')
@@ -317,7 +338,7 @@ class Governor:
             deaths.update(town.obs.deaths)
             town.obs.report(town, tick, final)
         births = sum(town.obs.totals['births'] for town in self.towns)
-        print(f'{"final" if final else "population"} t={tick} year={tick/self.content.year:.2f} '
+        print(f'{"final" if final else "population"} t={tick} year={self.world.calendar_tick(tick)/self.content.year:.2f} '
               f'alive={len(self.people.live)} peak={self.peak} births={births} deaths={counts(deaths)} '
               f'towns={len(self.towns)}', flush=True)
 
@@ -367,12 +388,180 @@ class Governor:
             elapsed = 0
         self.report(self.tick, final=True)
 
+    def _query(self, client, actions, timeout=4.0):
+        """Send one batch of read actions during live startup and wait for their answers."""
+        if not actions:
+            return {}
+        wanted = {(action['puppet_id'], action['action']) for action in actions}
+        got = {}
+        client.send(dict(type='actions', actions=actions))
+        deadline = perf_counter() + timeout
+        while wanted and perf_counter() < deadline:
+            frame = client.receive(timeout=min(0.25, max(0.01, deadline - perf_counter())))
+            if frame is None:
+                continue
+            kind = frame['type']
+            if kind == 'action_results':
+                for res in frame['results']:
+                    key = (res.get('puppet_id'), res.get('action'))
+                    if key in wanted:
+                        got[key] = res
+                        wanted.discard(key)
+                        clock = (res.get('data') or {}).get('clock') or {}
+                        if clock.get('tick'):
+                            self.tick = max(self.tick, clock['tick'])
+                        self.sync_calendar(clock.get('tick'), clock.get('game_time'))
+                    else:
+                        self.result(res)
+            elif kind == 'action_result':
+                key = (frame.get('puppet_id'), frame.get('action'))
+                if key in wanted:
+                    got[key] = frame
+                    wanted.discard(key)
+                    clock = (frame.get('data') or {}).get('clock') or {}
+                    if clock.get('tick'):
+                        self.tick = max(self.tick, clock['tick'])
+                    self.sync_calendar(clock.get('tick'), clock.get('game_time'))
+                else:
+                    self.result(frame)
+            else:
+                self.frame(frame)
+        return got
+
+    def sync_live(self, client):
+        """Restore puppet ages, packs, world calendar, and any settled camp on cold live connect."""
+        puppets = list(self.people.live.values())
+        if not puppets:
+            return
+        settled = False
+        statuses = self._query(client, [dict(puppet_id=p.ident, action='status', arg='') for p in puppets])
+        for person in puppets:
+            res = statuses.get((person.ident, 'status'))
+            if not res or not res.get('ok'):
+                continue
+            data = res.get('data') or {}
+            stats = data.get('stats') or {}
+            if 'age_years' in data:
+                person.born = round(self.tick - float(data['age_years']) * self.content.year)
+            if 'stamina' in stats:
+                person.energy = stats['stamina']
+            if 'food' in stats:
+                person.food = stats['food']
+            person.updated = self.tick
+            if (data.get('faction') or {}).get('state') == 'settled':
+                settled = True
+
+        inventories = self._query(client, [dict(puppet_id=p.ident, action='inventory', arg='') for p in puppets])
+        for person in puppets:
+            res = inventories.get((person.ident, 'inventory'))
+            if res and res.get('ok'):
+                person.pack.load_rows((res.get('data') or {}).get('items') or [], self.tick)
+
+        if settled and not self.world.built:
+            looks = self._query(client, [dict(puppet_id=p.ident, action='look', arg='') for p in puppets])
+            stone_name = self.content.names[self.content.stone]
+            storage_name = self.content.storage.name
+            station_map = {station.name: station for _, recipe in self.content.chain for station in recipe.stations}
+            fire_proj = self.content.builds.get('fire')
+            chests = set()
+            station_hits = set()
+            fields_seen = {}
+            stone = None
+            for res in looks.values():
+                if not res or not res.get('ok'):
+                    continue
+                data = res.get('data') or {}
+                for bld in data.get('buildings') or []:
+                    bkey = str(bld.get('name', '')).lower().replace(' ', '_')
+                    pos = point(bld)
+                    if bld.get('passable') is False:
+                        self.world.blocked.add(pos)
+                    if bkey == stone_name:
+                        stone = pos
+                    if not bld.get('complete', True):
+                        continue
+                    if bkey == storage_name:
+                        chests.add(pos)
+                    if bkey in station_map:
+                        station_hits.add((pos, station_map[bkey]))
+                if fire_proj and fire_proj in station_map.values():
+                    for fire in data.get('fires') or []:
+                        station_hits.add((point(fire), fire_proj))
+                crop_name = self.content.names[self.content.crop.item]
+                for res_node in data.get('resources') or []:
+                    if res_node.get('field') and res_node.get('name') == crop_name:
+                        pos = point(res_node)
+                        fields_seen[pos] = (int(res_node.get('stock', 0)),
+                                            int(res_node.get('capacity', self.content.crop.capacity)))
+            if stone:
+                self.world.stone = stone
+            chest_items = {}
+            for pos in sorted(chests):
+                viewer = next((p for p in puppets if distance(p.pos, pos) <= 1), None)
+                if viewer is None:
+                    continue
+                got = self._query(client, [dict(puppet_id=viewer.ident, action='examine',
+                                                arg=f'{storage_name} @{pos[0]},{pos[1]}')])
+                res = got.get((viewer.ident, 'examine'))
+                if res and res.get('ok'):
+                    chest_items[pos] = (res.get('data') or {}).get('items') or []
+            if chests:
+                anchor = next((p.pos for p in puppets if p.worker(self.tick)), puppets[0].pos)
+
+                def rank(pos):
+                    rows = chest_items.get(pos, ())
+                    edible = any(
+                        (item := self.content.ids.get(row.get('key'))) in self.content.food
+                        and item != self.content.crop.item
+                        for row in rows
+                    )
+                    return (0 if edible else 1, distance(anchor, pos),
+                            distance(stone, pos) if stone else 0, pos)
+
+                home = min(chests, key=rank)
+                self.world.home = home
+                self.world.built = True
+                self.world.centers.add(home)
+                if home in chest_items:
+                    self.world.store.load_rows(chest_items[home], self.tick)
+                for pos in sorted(chests):
+                    if pos != home and distance(home, pos) <= self.content.reach:
+                        stock = Stock(self.content)
+                        if pos in chest_items:
+                            stock.load_rows(chest_items[pos], self.tick)
+                        self.world.granary.bins[pos] = stock
+                for pos, proj in station_hits:
+                    if distance(home, pos) <= self.content.reach:
+                        self.town.farm.stations.add(proj)
+                for pos, (standing, cap) in fields_seen.items():
+                    if distance(home, pos) <= self.world.radius:
+                        self.world.fields[pos] = Field(pos, seeds=self.content.crop.seeds,
+                                                       capacity=cap, standing=standing)
+
+        self.peak = max(self.peak, len(self.people.live))
+        for town in self.towns:
+            town.roster.births = sorted((p.born, p.slot) for p in town.members.values())
+            for person in town.members.values():
+                town.roster.update(person)
+                self.people.wake(person, self.tick + 1)
+            if town.members:
+                town.next_plan = self.tick + 1
+                town.last_plan = self.tick + 1
+                town.prev_plan = self.tick + 1
+        self.live_synced = True
+        self.obs.reset(self.tick)
+        if self.world.built:
+            print(f'live recovered tick={self.tick} year={self.world.calendar_tick(self.tick)/self.content.year:.2f} '
+                  f'home={self.world.home} stone={self.world.stone} bins={len(self.world.granary.bins)} '
+                  f'stations={sorted(s.name for s in self.town.farm.stations)} '
+                  f'food={self.world.granary.food(self.tick):.0f} crop={self.world.granary.total} '
+                  f'alive={len(self.people.live)}', flush=True)
+
     def play_live(self, client):
         """Drive decisions against a live-clock world (no step or done frames)."""
         self.live = True
         anchor_tick, anchor_at = self.tick, perf_counter()
         last_tick = self.tick
-        last_season = self.tick // self.content.season
         last_rx = anchor_at
         burst_end = anchor_at + 2.0
         while perf_counter() < burst_end:
@@ -389,6 +578,11 @@ class Governor:
         if self.started and not self.people.live:
             self.report(self.tick, final=True)
             return
+        if self.started and not self.live_synced:
+            self.sync_live(client)
+            anchor_tick, anchor_at = self.tick, perf_counter()
+            last_tick = max(last_tick, self.tick)
+        last_season = self.world.calendar_tick(self.tick) // self.content.season
         while True:
             tps = 1000 / max(1, self.pace_ms)
             now_at = perf_counter()
@@ -438,10 +632,11 @@ class Governor:
                     if voyage and len(voyage.arrived) == len(voyage.party):
                         self.found(town, voyage, tick)
                     town.plan(tick, self.towns)
-            season = (tick - 1) // self.content.season
+            cal = self.world.calendar_tick(tick)
+            season = (cal - 1) // self.content.season
             if season > last_season:
                 last_season = season
-                self.report(season * self.content.season)
+                self.report(season * self.content.season - self.world.calendar_offset)
             actions = self.people.decisions(tick)
             if actions:
                 ran = True

@@ -112,7 +112,15 @@ class World:
         self.stride_cost = max(content.steps[tile] for tile in crop.terrain)
         self.radius = int(travel / (2 * self.stride_cost))
         self.tick = 0
+        self.calendar_offset = 0
         self.reset_district()
+
+    def calendar_tick(self, tick=None):
+        """World calendar tick (differs from sim_tick on restored live worlds)."""
+        return (self.tick if tick is None else tick) + self.calendar_offset
+
+    def phase(self, tick=None):
+        return self.calendar_tick(tick) % self.content.year
 
     def district(self, home):
         """Share terrain, sightings and claims, never stores or field orders."""
@@ -213,8 +221,10 @@ class World:
             return node.qty
         year = self.content.year
         if 'ripe_ticks' in rule:
+            now = self.calendar_tick()
+            seen = self.calendar_tick(node.seen)
             for start, end in rule['ripe_ticks']:
-                if (self.tick - end) // year > (node.seen - end) // year:
+                if (now - end) // year > (seen - end) // year:
                     return rule['stock']
         elif self.tick - node.seen >= rule['half_ticks']:
             return max(node.qty, rule['stock'] // 2)

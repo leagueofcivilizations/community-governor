@@ -146,6 +146,27 @@ class Stock:
                 self.stacks.remove(stack)
                 self.count[stack.item] -= stack.count
 
+    def load_rows(self, rows, now):
+        """Replace stacks from a live `inventory` or `examine` snapshot, preserving freshness."""
+        self.stacks.clear()
+        self.count.clear()
+        self.pending_meals.clear()
+        for row in rows:
+            name = row.get('key') or row.get('name')
+            if name not in self.content.ids:
+                continue
+            item = self.content.ids[name]
+            qty = int(row.get('qty', 0))
+            if qty <= 0:
+                continue
+            fresh = row.get('freshness')
+            life = self.content.life[item]
+            if item in self.content.food and fresh is not None and 0 < fresh <= 1 and life < float('inf'):
+                born = now + life * log2(fresh)
+            else:
+                born = now
+            self.put(item, qty, born, row.get('quality', ''))
+
     def reconcile(self, rows, now):
         """Store actions return counts, not ages. Discard oldest discrepancies first."""
         actual = Counter()
